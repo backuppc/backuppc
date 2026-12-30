@@ -59,6 +59,11 @@ sub new
     my($topDir, $installDir, $confDir, $noUserCheck) = @_;
 
     #
+    # Remember which directories the caller specified, before setting defaults.
+    #
+    my %callerDir = (TopDir => $topDir, InstallDir => $installDir, ConfDir => $confDir);
+
+    #
     # Whether to use filesystem hierarchy standard for file layout.
     # If set, text config files are below /etc/BackupPC.
     #
@@ -113,26 +118,17 @@ sub new
     }
 
     #
-    # Update the paths based on the config file
-    #	2025.10.01: Modified to optionally enable the
-    #	setting of TopDir, InstallDir, and ConfDir when
-    #	initializing a new bpc class, see:
-    #	https://sourceforge.net/p/backuppc/mailman/message/58768598/
+    # Update the paths.  In order of preference, use the directory specified
+    # by the caller of new() (TopDir, InstallDir and ConfDir only), the value
+    # from the config file, or the default value established above.
     #
-    foreach my $dir ( qw(TopDir ConfDir InstallDir LogDir RunDir) )
-    {
-        # If the config file did not set this directory (undefined or empty),
-        # use the default value established above.  Otherwise, prefer the
-        # value from the config file.  The previous code used
-        # defined(lcfirst($dir)) which is always true and caused config
-        # values to be overwritten by defaults.
-        if ( !defined($bpc->{Conf}{$dir}) || $bpc->{Conf}{$dir} eq "" ) {
-            $bpc->{Conf}{$dir} = $bpc->{$dir};
-        }
-        else {
-            $bpc->{$dir} = $bpc->{Conf}{$dir};
-        }
-        $paths->{$dir} = $bpc->{$dir};
+    # $bpc->{Conf} keeps the values from the config file, with empty ones
+    # filled in.  Use $bpc->TopDir() etc. to get the directories in use.
+    #
+    foreach my $dir ( qw(TopDir ConfDir InstallDir LogDir RunDir) ) {
+        $bpc->{Conf}{$dir} = $bpc->{$dir}       if ( $bpc->{Conf}{$dir} eq "" );
+        $bpc->{$dir}       = $bpc->{Conf}{$dir} if ( $callerDir{$dir} eq "" );
+        $paths->{$dir}     = $bpc->{$dir};
     }
     $bpc->{storage}->setPaths($paths);
     $bpc->{PoolDir}  = "$bpc->{TopDir}/pool";

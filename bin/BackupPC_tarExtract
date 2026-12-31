@@ -557,7 +557,7 @@ sub TarReadFile
             $name = "/$name" if ( $name !~ m{^/} );
             while ( length($name) > 1 ) {
                 if ( $name =~ m{/} ) {
-                    $name =~ s{(.*)/.*}{$1};
+                    $name =~ s{(.*)/.*}{$1}s;
                 } else {
                     $name = "/";
                 }
@@ -1080,7 +1080,7 @@ sub dirCacheNewFile
 
     return if ( !$Full );
 
-    if ( $path =~ m{(.*/)/*(.*)} ) {
+    if ( $path =~ m{(.*/)/*(.*)}s ) {
         $dir  = $1;
         $file = $2;
     } else {

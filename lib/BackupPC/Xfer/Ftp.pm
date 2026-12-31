@@ -478,7 +478,7 @@ sub restoreFile
             $@ = 1 if ( !$@ );    # force the fail message below
         }
     };
-    unlink($tempFile);
+    unlink($tempFile) if ( $tempFile ne $poolFile );
     if ( $@ ) {
         $t->logWrite("restoreFile($fileName) failed ($@)\n", 4);
         $t->logFileAction("fail", $fileName, $fileAttr);

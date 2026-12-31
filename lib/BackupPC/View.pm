@@ -435,9 +435,10 @@ sub dirCache
             my $attr = BackupPC::XS::Attrib::new($compress);
             my $attrAll;
             if ( !$attr->read($path, "attrib") ) {
-                if ( -f "$path/attrib" ) {
-                    push(@{$m->{error}}, "Can't read attribute file in $path\n");
-                }
+                #
+                # A missing directory or attrib file isn't an error
+                #
+                push(@{$m->{error}}, "Can't read attribute file in $path\n");
             } else {
                 #print(STDERR "Got attr\n");
                 my $idx = 0;

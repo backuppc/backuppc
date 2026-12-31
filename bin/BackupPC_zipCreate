@@ -184,6 +184,15 @@ sub archiveWrite
     }
     $dir = "/" if ( $dir eq "." );
     $view->find($Num, $ShareName, $dir, 0, \&ZipWriteFile, $zipfh, $zipPathOverride);
+
+    #
+    # Report any errors from reading the attributes
+    #
+    foreach my $error ( @{$view->{error}} ) {
+        chomp($error);
+        print(STDERR "$0: $error\n");
+        $ErrorCnt++;
+    }
 }
 
 # Create Zip file

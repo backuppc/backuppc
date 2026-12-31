@@ -215,6 +215,15 @@ if ( !$opts{l} && !$opts{L} ) {
 }
 
 #
+# Report any errors from reading the attributes
+#
+foreach my $error ( @{$view->{error}} ) {
+    chomp($error);
+    print(STDERR "$0: $error\n");
+    $ErrorCnt++;
+}
+
+#
 # print out totals if requested
 #
 if ( $opts{t} ) {

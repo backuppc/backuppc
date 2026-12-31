@@ -360,12 +360,12 @@ sub dirCache
                 }
             }
             #
-            # Also include deleted files
+            # Also include deleted files, unless a later backup has the file again
             #
             if ( defined($attr) ) {
                 my $a = $attr->get;
                 foreach my $fileUM ( keys(%$a) ) {
-                    next if ( $a->{$fileUM}{type} != BPC_FTYPE_DELETED );
+                    next if ( $a->{$fileUM}{type} != BPC_FTYPE_DELETED || $m->{files}{$fileUM} );
                     my $file = $fileUM;
                     $file                            = $m->{bpc}->fileNameMangle($fileUM) if ( $mangle );
                     $m->{files}{$fileUM}             = $a->{$fileUM};
@@ -380,13 +380,14 @@ sub dirCache
                     $m->{files}{$fileUM}{inode}     = 0;
                 }
             }
-            #
-            # Prune deleted files
-            #
-            foreach my $file ( keys(%{$m->{files}}) ) {
-                next if ( $m->{files}{$file}{type} != BPC_FTYPE_DELETED );
-                delete($m->{files}{$file});
-            }
+        }
+        #
+        # Prune deleted files.  This has to be done after all the backups are merged,
+        # since otherwise the files are added again from an earlier backup.
+        #
+        foreach my $file ( keys(%{$m->{files}}) ) {
+            next if ( $m->{files}{$file}{type} != BPC_FTYPE_DELETED );
+            delete($m->{files}{$file});
         }
     } else {
         #

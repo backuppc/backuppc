@@ -117,17 +117,50 @@ sub dirNotDeleted
     return 1;
 }
 
+#
+# Return the attributes of a hardlinked file, which are stored by inode.
+# If there are none in backup $m->{backups}[$i], returns $a.
+#
+# We don't use BackupPC::XS::AttribCache here, since that can write to the
+# pool: attributes with an xattr name that isn't 0x0 terminated (stored by
+# BackupPC::XS < 0.60) are rewritten when the cache is flushed.  The new
+# pool file isn't reference counted, so it would be deleted later.
+#
 sub hardLinkGet
 {
     my($m, $a, $i) = @_;
+    my $inode = $a->{inode};
 
-    if ( !$m->{attribCache}[$i] ) {
-        $m->{attribCache}[$i] =
-          BackupPC::XS::AttribCache::new($m->{host}, $m->{backups}[$i]{num}, "", $m->{backups}[$i]{compress});
+    #
+    # The inodes are split into 128 * 128 files by bits 10 to 23.  This has
+    # to match inodePath() in bpc_attribCache.c.
+    #
+    my $dir  = sprintf("inode/%02x", ($inode >> 17) & 0x7f);
+    my $file = sprintf("attrib%02x", ($inode >> 10) & 0x7f);
+
+    my $cache = $m->{inodeCache}[$i] ||= {};
+    my $attr  = $cache->{"$dir/$file"};
+    if ( !$attr ) {
+        my $path = "$m->{topDir}/pc/$m->{host}/$m->{backups}[$i]{num}/$dir";
+
+        $attr = BackupPC::XS::Attrib::new($m->{backups}[$i]{compress});
+        if ( !$attr->read($path, $file) ) {
+            push(@{$m->{error}}, "Can't read attribute file $file in $path\n");
+        }
+        %$cache = () if ( keys(%$cache) >= 380 );
+        $cache->{"$dir/$file"} = $attr;
     }
-    my $newAttrib = $m->{attribCache}[$i]->getInode($a->{inode});
+
+    #
+    # The entries are named by the inode in hex, least-significant byte first
+    #
+    my $name = "";
+    do {
+        $name .= sprintf("%02x", $inode & 0xff);
+        $inode >>= 8;
+    } while ( $inode );
+    my $newAttrib = $attr->get($name);
     return $a if ( !$newAttrib );
-    $newAttrib = {%$newAttrib};
     $newAttrib->{name} = $a->{name};
     return $newAttrib;
 }

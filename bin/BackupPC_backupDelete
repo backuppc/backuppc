@@ -207,8 +207,12 @@ my($AttrDel, $DeltaDel, $AttrMerge, $DeltaMerge);
 my $HostDir     = "$TopDir/pc/$Host";
 my $DelCompress = $Backups[$idx]{compress};
 my $DelTopDir   = "$HostDir/$Backups[$idx]{num}";
-my $DelPaths    = @ARGV ? [@ARGV] : [undef];
 my $ShareName   = $opts{s};
+#
+# Without any directories, the option -s refers to the whole share.  An undefined path
+# would refer to the whole backup.
+#
+my $DelPaths = @ARGV ? [map { m{^/} ? $_ : "/$_" } @ARGV] : [defined($ShareName) ? "/" : undef];
 my $ShareNameM  = $bpc->fileNameEltMangle($ShareName);
 
 if ( $Backups[$idx]{version} < 4 ) {

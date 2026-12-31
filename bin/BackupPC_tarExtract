@@ -368,10 +368,10 @@ sub TarReadFileInfo
         foreach my $name ( keys(%$paxHdr) ) {
             if ( $name =~ /^SCHILY\.xattr\.(.*)/s ) {
                 $xattr->{$1} = $paxHdr->{$name};
-            } elsif ( $name = "SCHILY.acl.access" ) {
+            } elsif ( $name eq "SCHILY.acl.access" ) {
                 $xattr->{"user.gtar.%aacl"} = $paxHdr->{$name} if ( length($paxHdr->{$name}) );
                 delete($paxHdr->{$name});
-            } elsif ( $name = "SCHILY.acl.default" ) {
+            } elsif ( $name eq "SCHILY.acl.default" ) {
                 $xattr->{"user.gtar.%dacl"} = $paxHdr->{$name} if ( length($paxHdr->{$name}) );
                 delete($paxHdr->{$name});
             }

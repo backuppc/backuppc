@@ -122,7 +122,7 @@ if ( $opts{n} !~ /^(-?\d+)$/ ) {
 }
 if (   !$opts{m}
     && !defined($bpc->ServerConnect($Conf{ServerHost}, $Conf{ServerPort}))
-    && (my $status = $bpc->ServerMesg("hostMutex $Host 1 BackupPC_tarCreate")) =~ /fail/ ) {
+    && (my $status = $bpc->ServerMesg("hostMutex " . $bpc->uriEsc($Host) . " 1 BackupPC_tarCreate")) =~ /fail/ ) {
     print(STDERR "$0: $status (use -m option to force running)\n");
     exit(1);
 }

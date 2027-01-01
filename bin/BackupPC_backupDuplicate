@@ -94,7 +94,8 @@ if ( defined(my $error = $bpc->ConfigRead($Host)) ) {
 
 if (   !$opts{m}
     && !defined($bpc->ServerConnect($Conf{ServerHost}, $Conf{ServerPort}))
-    && (my $status = $bpc->ServerMesg("hostMutex $Host -1 BackupPC_backupDuplicate")) =~ /fail/ ) {
+    && (my $status = $bpc->ServerMesg("hostMutex " . $bpc->uriEsc($Host) . " -1 BackupPC_backupDuplicate")) =~ /fail/ )
+{
     print(STDERR "$0: $status (use -m option to force running)\n");
     exit(1);
 }
@@ -222,8 +223,7 @@ BackupPC::Storage->backupInfoWrite("$TopDir/pc/$Host", $Backups[$newIdx]{num}, $
 $ErrorCnt += BackupPC::XS::Lib::logErrorCntGet();
 $bpc->flushXSLibMesgs();
 unlink("$DestDir/refCnt/needFsck.dup") if ( $ErrorCnt == 0 );
-my $optsp = " -p" if ( $opts{p} );
-$ErrorCnt++ if ( system("$BinDir/BackupPC_refCountUpdate -h $Host -o 0$optsp") != 0 );
+$ErrorCnt++ if ( system("$BinDir/BackupPC_refCountUpdate", "-h", $Host, "-o", 0, $opts{p} ? ("-p") : ()) != 0 );
 print("BackupPC_backupDuplicate: got $ErrorCnt errors and $FileErrorCnt file open errors\n");
 print("__bpc_pidEnd__ $$\n") if ( !$opts{p} );
 exit($ErrorCnt ? 1 : 0);

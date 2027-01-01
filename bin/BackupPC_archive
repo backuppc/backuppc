@@ -74,7 +74,7 @@ if ( $ARGV[2] !~ /^([\w\.\s-]+)$/ ) {
 $reqFileName = $1;
 if (   !$opts{m}
     && !defined($bpc->ServerConnect($Conf{ServerHost}, $Conf{ServerPort}))
-    && (my $status = $bpc->ServerMesg("hostMutex $client 1 BackupPC_archive")) =~ /fail/ ) {
+    && (my $status = $bpc->ServerMesg("hostMutex " . $bpc->uriEsc($client) . " 1 BackupPC_archive")) =~ /fail/ ) {
     print(STDERR "$0: $status (use -m option to force running)\n");
     exit(1);
 }

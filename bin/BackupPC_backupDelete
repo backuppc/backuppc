@@ -107,7 +107,7 @@ if ( defined(my $error = $bpc->ConfigRead($Host)) ) {
 
 if (   !$opts{m}
     && !defined($bpc->ServerConnect($Conf{ServerHost}, $Conf{ServerPort}))
-    && (my $status = $bpc->ServerMesg("hostMutex $Host -1 BackupPC_backupDelete")) =~ /fail/ ) {
+    && (my $status = $bpc->ServerMesg("hostMutex " . $bpc->uriEsc($Host) . " -1 BackupPC_backupDelete")) =~ /fail/ ) {
     print(STDERR "$0: $status (use -m option to force running)\n");
     exit(1);
 }
@@ -388,8 +388,7 @@ unlink("$DelTopDir/refCnt/needFsck.del")
   if ( $Errors == 0 && $Conf{RefCntFsck} == 0 && -f "$DelTopDir/refCnt/needFsck.del" );
 
 if ( $doRefCountUpdate || $opts{r} ) {
-    my $optsp = " -p" if ( $opts{p} );
-    $Errors++ if ( system("$BinDir/BackupPC_refCountUpdate -h $Host -o 0$optsp") != 0 );
+    $Errors++ if ( system("$BinDir/BackupPC_refCountUpdate", "-h", $Host, "-o", 0, $opts{p} ? ("-p") : ()) != 0 );
 }
 
 logMsg("BackupPC_backupDelete: got $Errors errors\n") if ( $Errors > 0 || $LogLevel >= 2 );

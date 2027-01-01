@@ -753,15 +753,16 @@ sub Main_TryToRun_Bg_or_User_Queue
                 #
                 # Job is currently running for this host; save it for later
                 #
-                push(@deferUserQueue, $req);
+                unshift(@deferUserQueue, $req);
                 next;
             }
-            if ( $HostMutex{$req->{host}} > 0 && !$req->{restore} && !$req->{archive} ) {
+            if (   $HostMutex{$req->{host}} < 0
+                || $HostMutex{$req->{host}} > 0 && !$req->{restore} && !$req->{archive} ) {
                 #
                 # Currently there are readers (eg, BackupPC_tarCreate) running, so we
                 # can't run a backup or delete
                 #
-                push(@deferUserQueue, $req);
+                unshift(@deferUserQueue, $req);
                 next;
             }
             $UserQueueOn{$req->{host}} = 0;
@@ -776,7 +777,8 @@ sub Main_TryToRun_Bg_or_User_Queue
                 unshift(@deferBgQueue, $req);
                 next;
             }
-            if ( $HostMutex{$req->{host}} > 0 && !$req->{restore} && !$req->{archive} ) {
+            if (   $HostMutex{$req->{host}} < 0
+                || $HostMutex{$req->{host}} > 0 && !$req->{restore} && !$req->{archive} ) {
                 #
                 # Currently there are readers (eg, BackupPC_tarCreate) running, so we
                 # can't run a backup or delete
@@ -1664,12 +1666,21 @@ sub Main_Check_Client_Messages
                 $nbytes = 0;
                 last;
             } elsif ( $cmd =~ /^hostMutex\s+(\S+)\s+(-?\d+)\s+(.*)/ ) {
-                $host = $1;
+                $host = $bpc->uriUnesc($1);
                 my $mutexDelta = $2;
                 my $progName   = $3;
                 if ( !defined($Hosts->{$host}) ) {
                     print(LOG $bpc->timeStamp, "hostMutex for unknown host $host ignored: $cmd\n");
                     $reply = "fail: hostMutex: unknown host $host";
+                } elsif (
+                    defined($Jobs{$host})
+                    && (   $progName eq "BackupPC_refCountUpdate"
+                        || $mutexDelta < 0 && $Jobs{$host}{type} =~ /^(restore|archive)$/)
+                ) {
+                    #
+                    # a job for this host was just started, and needs the mutex itself
+                    #
+                    $reply = "fail: can't run $progName while a job is running on host $host";
                 } elsif ( $HostMutex{$host} == 0 || ($HostMutex{$host} > 0 && $mutexDelta > 0) ) {
                     push(@{$Clients{$client}{hostMutexList}}, {host => $host, mutexDelta => $mutexDelta});
                     $HostMutex{$host} += $mutexDelta;
@@ -1681,7 +1692,7 @@ sub Main_Check_Client_Messages
                     $reply = "fail: can't run $progName while $HostMutexCurrJob{$host} is running on host $host";
                 }
             } elsif ( $cmd =~ /^hostMutexGet\s+(\S+)$/ ) {
-                $host = $1;
+                $host = $bpc->uriUnesc($1);
                 if ( !defined($Hosts->{$host}) ) {
                     print(LOG $bpc->timeStamp, "hostMutexGet for unknown host $host ignored: $cmd\n");
                     $reply = "fail: hostMutexGet: unknown host $host";
@@ -1697,6 +1708,10 @@ sub Main_Check_Client_Messages
                 } elsif ( defined($Jobs{$newHost}) ) {
                     print(LOG $bpc->timeStamp, "Backup on $newHost is already running (DHCP command = $cmd)\n");
                     $reply = "fail: newhost $newHost already has a job running (cmd = $cmd)";
+                } elsif ( $HostMutex{$newHost} ) {
+                    print(LOG $bpc->timeStamp,
+                        "Can't run BackupPC_dump while $HostMutexCurrJob{$newHost} is running on host $newHost\n");
+                    $reply = "fail: $HostMutexCurrJob{$newHost} is running on host $newHost (cmd = $cmd)";
                 } else {
                     $Jobs{$host}{dhcpHostIP}        = $host;
                     $Status->{$newHost}{dhcpHostIP} = $host;

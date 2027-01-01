@@ -294,6 +294,30 @@ sub BackupInfoRead
     return $bpc->{storage}->BackupInfoRead($host);
 }
 
+#
+# An error message if the last BackupInfoRead() couldn't read the whole list, or undef.  It's not an
+# error if there is no list.  BackupInfoWrite() doesn't write the list after such an error, unless $clear
+# is set here.
+#
+sub BackupInfoError
+{
+    my($bpc, $clear) = @_;
+    my $err = $bpc->{storage}{BackupInfoError};
+
+    $bpc->{storage}{BackupInfoError} = undef if ( $clear );
+    return $err;
+}
+
+#
+# An error message if the last HostInfoRead() couldn't read all the hosts, or undef
+#
+sub HostInfoError
+{
+    my($bpc) = @_;
+
+    return $bpc->{storage}{HostInfoError};
+}
+
 sub BackupInfoWrite
 {
     my($bpc, $host, @Backups) = @_;

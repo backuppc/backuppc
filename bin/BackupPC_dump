@@ -394,7 +394,7 @@ BackupExpire($client);
 # Read Backup information, and if the most recent backup is v4, check
 # that it is filled and it exists.
 #
-@Backups = $bpc->BackupInfoRead($client);
+ReadBackupsOrExit();
 if (   @Backups
     && ($Backups[-1]{version} ne "" && $Backups[-1]{version} !~ /^[23]\./)
     && ($Backups[-1]{noFill} || !-d "$Dir/$Backups[-1]{num}") ) {
@@ -790,7 +790,7 @@ if ( $doDuplicate ) {
     #
     # Run BackupPC_backupDuplicate, then re-read the backups file.
     #
-    my $cmd = ["$BinDir/BackupPC_backupDuplicate", "-m", "-h", $client];
+    my $cmd = ["$BinDir/BackupPC_backupDuplicate", "-a", "-m", "-h", $client];
     push(@$cmd, "-p") if ( $opts{p} );
     $XferLOG->write(\"Executing @$cmd\n");
     $bpc->cmdSystemOrEval(
@@ -815,8 +815,17 @@ if ( $doDuplicate ) {
     );
     $t = time - $t;
     $XferLOG->write(\"Finished BackupPC_backupDuplicate (running time: $t sec)\n");
-    @Backups = $bpc->BackupInfoRead($client);
+    ReadBackupsOrExit();
     pidHandler();
+    if ( !grep({ $_->{num} == $newBkupNum } @Backups) ) {
+        #
+        # nothing was copied, or it was killed
+        #
+        BackupPC::DirOps::RmTreeQuiet($bpc, "$Dir/$newBkupNum", -2) if ( -f "$Dir/$newBkupNum/refCnt/needFsck.dup" );
+        print($LogFd $bpc->timeStamp, "dump failed: BackupPC_backupDuplicate failed\n");
+        print("dump failed: BackupPC_backupDuplicate failed\n");
+        exit(1);
+    }
 }
 
 #
@@ -947,18 +956,21 @@ for my $shareName ( @$ShareNames ) {
     #
     # Update inodeLast for this backup
     #
-    @Backups = $bpc->BackupInfoRead($client);
+    ReadBackups();
     $Backups[$newBkupIdx]{inodeLast} = $inodeLast;
     BackupPC::Storage->backupInfoWrite($Dir, $newBkupNum, $Backups[$newBkupIdx], 1);
-    $bpc->BackupInfoWrite($client, @Backups);
+    my $listErr = $bpc->BackupInfoWrite($client, @Backups);
 
     $xfer = BackupPC::Xfer::create($Conf{XferMethod}, $bpc);
-    if ( !defined($xfer) ) {
-        my $errStr = BackupPC::Xfer::errStr();
+    if ( !defined($xfer) || defined($listErr) ) {
+        #
+        # the transfer program reads inodeLast from the list
+        #
+        my $errStr = defined($listErr) ? $listErr : BackupPC::Xfer::errStr();
         print($LogFd $bpc->timeStamp, "dump failed: $errStr\n");
         UserCommandRun("DumpPostShareCmd", $shareName) if ( $NeedPostCmd );
         UserCommandRun("DumpPostUserCmd")              if ( $NeedPostCmd );
-        $XferLOG->write(\"BackupPC::Xfer::create failed: $errStr\n");
+        $XferLOG->write(\"transfer can't be started: $errStr\n");
         $stat{hostError} = $errStr;
         BackupFailCleanup();
     }
@@ -1528,7 +1540,7 @@ sub BackupFailCleanup
 {
     my $fileExt = $Conf{CompressLevel} > 0 ? ".z" : "";
     my @logRenames;
-    @Backups = $bpc->BackupInfoRead($client);
+    ReadBackups();
 
     BackupPC::XS::DirOps::unlockRangeFile($LockFd) if ( defined($LockFd) );
     $LockFd = undef;
@@ -1687,7 +1699,7 @@ sub BackupExpire
     my($Dir)    = "$TopDir/pc/$client";
     my($cntFull, $cntIncr, $firstFull, $firstIncr, $oldestIncr, $oldestFull, $changes);
 
-    @Backups = $bpc->BackupInfoRead($client);
+    return if ( defined(ReadBackups()) );
     if ( (ref($Conf{FullKeepCnt}) eq "ARRAY" ? @{$Conf{FullKeepCnt}} : $Conf{FullKeepCnt}) <= 0 ) {
         print($LogFd $bpc->timeStamp,
             "Invalid value for \$Conf{FullKeepCnt}=$Conf{FullKeepCnt}; not expiring any backups\n");
@@ -1950,7 +1962,7 @@ sub BackupSave
     # A new entry in @Backups was created at the start of the backup,
     # so we update the last entry of @Backups.
     #
-    @Backups = $bpc->BackupInfoRead($client);
+    ReadBackups();
     my $i = @Backups - 1;
     $i                = 0           if ( $i < 0 );
     $Backups[$i]{num} = $newBkupNum if ( !defined($Backups[$i]{num}) );
@@ -2001,6 +2013,37 @@ sub BackupSave
     }
 
     return $num;
+}
+
+#
+# Read the list of backups.  If this fails, use the one in @Backups, if it was read or written before.
+# Returns an error message if there is none.
+#
+sub ReadBackups
+{
+    my @list = $bpc->BackupInfoRead($client);
+    my $err  = $bpc->BackupInfoError(@Backups > 0);
+
+    if ( !defined($err) ) {
+        @Backups = @list;
+        return;
+    }
+    print($LogFd $bpc->timeStamp, "$err\n");
+    return if ( @Backups );
+    return $err;
+}
+
+#
+# Give up if the list of backups can't be read
+#
+sub ReadBackupsOrExit
+{
+    @Backups = ();
+    my $err = ReadBackups();
+    return if ( !defined($err) );
+    print($LogFd $bpc->timeStamp, "dump failed: $err\n");
+    print("dump failed: $err\n");
+    exit(1);
 }
 
 #

@@ -67,10 +67,11 @@ my $Hosts  = $bpc->HostInfoRead();
 
 my %opts;
 
-if ( !getopts("mph:", \%opts) || @ARGV >= 1 || !defined($opts{h}) ) {
+if ( !getopts("amph:", \%opts) || @ARGV >= 1 || !defined($opts{h}) ) {
     print STDERR <<EOF;
-usage: BackupPC_backupDuplicate [-m] [-p] -h host
+usage: BackupPC_backupDuplicate [-a] [-m] [-p] -h host
   Options:
+     -a              the copy is the start of a new backup, so its type is "active"
      -h host         host name
      -m              force running even if a backup on this host is running
                      (specifically, don't take the server host mutex)
@@ -145,6 +146,7 @@ $Backups[$newIdx]{noFill}   = 0;
 $Backups[$newIdx]{compress} = $Compress;
 $Backups[$newIdx]{version}  = $bpc->Version();
 $Backups[$newIdx]{keep}     = 0;
+$Backups[$newIdx]{type}     = "active" if ( $opts{a} );
 
 print("__bpc_pidStart__ $$\n") if ( !$opts{p} );
 
@@ -215,6 +217,11 @@ if ( $Backups[$lastIdx]{version} >= 4 ) {
 # merge in backups (in case it changed)
 #
 my @newBackups = $bpc->BackupInfoRead($Host);
+if ( defined(my $err = $bpc->BackupInfoError()) ) {
+    print(STDERR "BackupPC_backupDuplicate: $err\n");
+    print("__bpc_pidEnd__ $$\n") if ( !$opts{p} );
+    exit(1);
+}
 %{$newBackups[scalar(@newBackups)]} = %{$Backups[$newIdx]};
 @Backups = @newBackups;
 $bpc->BackupInfoWrite($Host, @Backups);

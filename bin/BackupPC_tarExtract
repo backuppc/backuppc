@@ -108,6 +108,10 @@ if ( defined(my $error = $bpc->ConfigRead($client)) ) {
 BackupPC::XS::Lib::logLevelSet($Conf{XferLogLevel});
 
 my @Backups = $bpc->BackupInfoRead($client);
+if ( defined(my $err = $bpc->BackupInfoError()) ) {
+    print("BackupPC_tarExtract: $err\n");
+    exit(1);
+}
 
 my($lastBkupIdx, $lastBkupNum, $newBkupNum, $newBkupIdx);
 my($PaxHdrGlobal);

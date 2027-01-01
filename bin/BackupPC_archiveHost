@@ -99,14 +99,16 @@ $splitSize = $bpc->shellEscape($splitSize);
 $parfile   = $bpc->shellEscape($parfile);
 my $outLocE = $bpc->shellEscape($outLoc);
 #
-# We prefer to use /bin/csh because the exit status of a pipeline
-# is non-zero if any command is non zero.  In contrast, /bin/sh
-# and /bin/bash use the convention that the exit status is just
-# the exit status of the last command of the pipeline.
+# We prefer to use /bin/csh, or /bin/bash with pipefail, because the exit
+# status of a pipeline is non-zero if any command is non zero.  In contrast,
+# /bin/sh uses the convention that the exit status is just the exit status
+# of the last command of the pipeline.
 #
 my @shell;
 if ( -x "/bin/csh" ) {
     @shell = ("/bin/csh", "-cf");
+} elsif ( -x "/bin/bash" ) {
+    @shell = ("/bin/bash", "-o", "pipefail", "-c");
 } elsif ( -x "/bin/sh" ) {
     @shell = ("/bin/sh", "-c");
 } else {

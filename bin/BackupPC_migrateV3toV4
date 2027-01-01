@@ -248,7 +248,7 @@ foreach my $h ( defined($opts{h}) ? ($opts{h}) : sort(keys(%$Hosts)) ) {
         BackupPC::DirOps::RmTreeQuiet($bpc, "$SrcDir.old", -2);
     }
     next if ( $opts{m} );
-    if ( system("$BinDir/BackupPC_refCountUpdate -h $Host -o 0") != 0 ) {
+    if ( system("$BinDir/BackupPC_refCountUpdate", "-h", $Host, "-o", 0) != 0 ) {
         print("BackupPC_migrateV3toV4: BackupPC_refCountUpdate exited with errors\n");
         $ErrorCnt++;
     }

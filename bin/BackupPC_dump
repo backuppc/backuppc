@@ -256,6 +256,17 @@ flushLibMessages();
 # For the -e option we just expire backups and quit
 #
 if ( $opts{e} ) {
+    #
+    # Don't change the backups while another program uses them
+    #
+    if ( !$opts{m} ) {
+        my $status = $bpc->ServerConnect($Conf{ServerHost}, $Conf{ServerPort});
+        $status = $bpc->ServerMesg("hostMutex " . $bpc->uriEsc($client) . " -1 BackupPC_dump") if ( !defined($status) );
+        if ( $status !~ /^ok/ ) {
+            print(STDERR "$0: $status (use -m option to force running)\n");
+            exit(1);
+        }
+    }
     BackupExpire($client);
     exit(0);
 }
@@ -302,7 +313,7 @@ if ( $opts{d} ) {
     }
 }
 
-if ( !$opts{m} && (my $status = $bpc->ServerMesg("hostMutex $client -1 BackupPC_dump")) =~ /fail/ ) {
+if ( !$opts{m} && (my $status = $bpc->ServerMesg("hostMutex $clientURI -1 BackupPC_dump")) =~ /fail/ ) {
     print(STDERR "$0: $status (use -m option to force running)\n");
     exit(1);
 }

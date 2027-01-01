@@ -40,13 +40,16 @@ package BackupPC::Storage::Text;
 use strict;
 use vars qw(%Conf %Status %Info);
 use Data::Dumper;
+use File::Copy;
 use File::Path;
+use IO::Handle;
 
 # Configure Data::Dumper for consistent output with Perl 5.38+
 $Data::Dumper::Useqq    = 1;
 $Data::Dumper::Sortkeys = 1;
 $Data::Dumper::Terse    = 1;
 use Fcntl    qw/:flock/;
+use POSIX    qw(:signal_h);
 use Storable qw(store retrieve fd_retrieve store_fd);
 
 sub new
@@ -71,12 +74,10 @@ sub setPaths
 sub BackupInfoRead
 {
     my($s, $host) = @_;
-    my(@Backups, $bkFd, $lockFd, $locked);
+    my(@Backups, $bkFd);
 
-    if ( open($lockFd, ">", "$s->{TopDir}/pc/$host/LOCK") ) {
-        flock($lockFd, LOCK_EX);
-        $locked = 1;
-    }
+    $s->{BackupInfoError} = undef;
+    my $lock = $s->lockDir("$s->{TopDir}/pc/$host");
     if ( open($bkFd, "$s->{TopDir}/pc/$host/backups") ) {
         binmode($bkFd);
         while ( <$bkFd> ) {
@@ -85,12 +86,12 @@ sub BackupInfoRead
             $_ = $1;
             @{$Backups[@Backups]}{@{$s->{BackupFields}}} = split(/\t/);
         }
+        $s->{BackupInfoError} = "can't read $s->{TopDir}/pc/$host/backups: $!" if ( $bkFd->error() );
         close($bkFd);
+    } elsif ( !$!{ENOENT} ) {
+        $s->{BackupInfoError} = "can't open $s->{TopDir}/pc/$host/backups: $!";
     }
-    if ( $locked ) {
-        flock($lockFd, LOCK_UN);
-        close($lockFd);
-    }
+    $s->unlockDir($lock);
     for ( my $i = 0 ; $i < @Backups ; $i++ ) {
         #
         # Default the version field.  Prior to 3.0.0 the xferMethod
@@ -125,6 +126,11 @@ sub BackupInfoWrite
     my($i, $contents);
 
     #
+    # if the list wasn't read completely, the other backups would be lost
+    #
+    return $s->{BackupInfoError} if ( defined($s->{BackupInfoError}) );
+
+    #
     # Generate the file contents
     #
     for ( $i = 0 ; $i < @Backups ; $i++ ) {
@@ -152,12 +158,9 @@ sub BackupInfoWrite
 sub RestoreInfoRead
 {
     my($s, $host) = @_;
-    my(@Restores, $resFd, $lockFd, $locked);
+    my(@Restores, $resFd);
 
-    if ( open($lockFd, ">", "$s->{TopDir}/pc/$host/LOCK") ) {
-        flock($lockFd, LOCK_EX);
-        $locked = 1;
-    }
+    my $lock = $s->lockDir("$s->{TopDir}/pc/$host");
     if ( open($resFd, "$s->{TopDir}/pc/$host/restores") ) {
         binmode($resFd);
         while ( <$resFd> ) {
@@ -168,10 +171,7 @@ sub RestoreInfoRead
         }
         close($resFd);
     }
-    if ( $locked ) {
-        flock($lockFd, LOCK_UN);
-        close($lockFd);
-    }
+    $s->unlockDir($lock);
     return @Restores;
 }
 
@@ -197,12 +197,9 @@ sub RestoreInfoWrite
 sub ArchiveInfoRead
 {
     my($s, $host) = @_;
-    my(@Archives, $archFd, $lockFd, $locked);
+    my(@Archives, $archFd);
 
-    if ( open($lockFd, ">", "$s->{TopDir}/pc/$host/LOCK") ) {
-        flock($lockFd, LOCK_EX);
-        $locked = 1;
-    }
+    my $lock = $s->lockDir("$s->{TopDir}/pc/$host");
     if ( open($archFd, "$s->{TopDir}/pc/$host/archives") ) {
         binmode($archFd);
         while ( <$archFd> ) {
@@ -213,10 +210,7 @@ sub ArchiveInfoRead
         }
         close($archFd);
     }
-    if ( $locked ) {
-        flock($lockFd, LOCK_UN);
-        close($lockFd);
-    }
+    $s->unlockDir($lock);
     return @Archives;
 }
 
@@ -240,6 +234,34 @@ sub ArchiveInfoWrite
 }
 
 #
+# Lock the text files in a directory.  Until unlockDir() is called, signals are blocked: if a signal
+# handler calls one of the functions here again, it would wait forever for its own lock.
+#
+sub lockDir
+{
+    my($s, $dir) = @_;
+    my $lock = {signals => POSIX::SigSet->new()};
+    my $all  = POSIX::SigSet->new();
+
+    $all->fillset();
+    sigprocmask(SIG_SETMASK, $all, $lock->{signals});
+    if ( open($lock->{fd}, ">", "$dir/LOCK") ) {
+        flock($lock->{fd}, LOCK_EX);
+    } else {
+        delete($lock->{fd});
+    }
+    return $lock;
+}
+
+sub unlockDir
+{
+    my($s, $lock) = @_;
+
+    close($lock->{fd}) if ( $lock->{fd} );
+    sigprocmask(SIG_SETMASK, $lock->{signals});
+}
+
+#
 # Write a text file as safely as possible.  We write to
 # a new file, verify the file, and the rename the file.
 # The previous version of the file is renamed with a
@@ -256,21 +278,28 @@ sub TextFileWrite
         eval { mkpath($dir, 0, 0775) };
         return "TextFileWrite: can't create directory $dir" if ( $@ );
     }
+    #
+    # Other programs use the same $file.new, so lock it before it is written
+    #
+    my $lock = $s->lockDir($dir);
+    my $error;
     if ( open($fd, ">", "$file.new") ) {
         binmode($fd);
-        print $fd $contents;
-        close($fd);
+        #
+        # Write it to the disk before it replaces the previous version, otherwise it can
+        # be empty after a power failure.  Some file systems don't support this.
+        #
+        my $ok = print($fd $contents) && $fd->flush();
+        $ok = 0 if ( $ok && !$fd->sync() && !($!{EINVAL} || $!{ENOSYS} || $!{EOPNOTSUPP}) );
+        $ok = 0 if ( !close($fd) );
         #
         # verify the file
         #
-        if ( open($fd, "<", "$file.new") ) {
+        if ( $ok && open($fd, "<", "$file.new") ) {
             binmode($fd);
-            if ( join("", <$fd>) ne $contents ) {
-                return "TextFileWrite: Failed to verify $file.new";
-            } else {
-                $fileOk = 1;
-            }
+            $fileOk = join("", <$fd>) eq $contents;
             close($fd);
+            $error = "TextFileWrite: Failed to verify $file.new" if ( !$fileOk );
         }
         #
         # use same gid as original file
@@ -280,27 +309,22 @@ sub TextFileWrite
         chown($uid, $gid, "$file.new") if ( defined($uid) && defined($gid) );
     }
     if ( $fileOk ) {
-        my($locked, $lockFd);
-
-        if ( open($lockFd, ">", "$dir/LOCK") ) {
-            $locked = 1;
-            flock($lockFd, LOCK_EX);
-        }
+        #
+        # Keep the previous version, if possible.  $file must exist all the time: if we are
+        # killed while the list of backups doesn't exist, all the backups of the host are lost.
+        #
         if ( -s "$file" ) {
-            unlink("$file.old")          if ( -f "$file.old" );
-            rename("$file", "$file.old") if ( -f "$file" );
-        } else {
-            unlink("$file") if ( -f "$file" );
+            unlink("$file.old") if ( -f "$file.old" );
+            if ( !link("$file", "$file.old") && copy("$file", "$file.old") ) {
+                chmod((stat("$file"))[2] & 07777, "$file.old");
+            }
         }
-        rename("$file.new", "$file") if ( -f "$file.new" );
-        if ( $locked ) {
-            flock($lockFd, LOCK_UN);
-            close($lockFd);
-        }
+        $error = "TextFileWrite: can't rename $file.new to $file ($!)" if ( !rename("$file.new", "$file") );
     } else {
-        return "TextFileWrite: Failed to write $file.new";
+        $error ||= "TextFileWrite: Failed to write $file.new";
     }
-    return;
+    $s->unlockDir($lock);
+    return $error;
 }
 
 sub ConfigPath
@@ -524,18 +548,14 @@ sub StatusDataWrite
 sub HostInfoRead
 {
     my($s, $host) = @_;
-    my(%hosts, @hdr, @fld, $hostFd, $lockFd, $locked);
+    my(%hosts, @hdr, @fld, $hostFd);
 
-    if ( open($lockFd, ">", "$s->{ConfDir}/LOCK") ) {
-        flock($lockFd, LOCK_EX);
-        $locked = 1;
-    }
+    $s->{HostInfoError} = undef;
+    my $lock = $s->lockDir($s->{ConfDir});
     if ( !open($hostFd, "$s->{ConfDir}/hosts") ) {
+        $s->{HostInfoError} = "can't open $s->{ConfDir}/hosts: $!";
         print(STDERR "Can't open $s->{ConfDir}/hosts\n");
-        if ( $locked ) {
-            flock($lockFd, LOCK_UN);
-            close($lockFd);
-        }
+        $s->unlockDir($lock);
         return {};
     }
     binmode($hostFd);
@@ -561,10 +581,7 @@ sub HostInfoRead
                 next if ( lc($fld[0]) ne lc($host) );
                 @{$hosts{lc($fld[0])}}{@hdr} = @fld;
                 close($hostFd);
-                if ( $locked ) {
-                    flock($lockFd, LOCK_UN);
-                    close($lockFd);
-                }
+                $s->unlockDir($lock);
                 return \%hosts;
             } else {
                 @{$hosts{lc($fld[0])}}{@hdr} = @fld;
@@ -573,11 +590,9 @@ sub HostInfoRead
             @hdr = @fld;
         }
     }
+    $s->{HostInfoError} = "can't read $s->{ConfDir}/hosts: $!" if ( $hostFd->error() );
     close($hostFd);
-    if ( $locked ) {
-        flock($lockFd, LOCK_UN);
-        close($lockFd);
-    }
+    $s->unlockDir($lock);
     return \%hosts;
 }
 

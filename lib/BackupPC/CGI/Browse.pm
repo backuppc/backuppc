@@ -77,7 +77,8 @@ sub action
     }
     if ( defined($In{comment}) && defined($In{SetComment}) && length($In{comment}) < 4096 ) {
         $Backups[$i]{comment} = $In{comment};
-        $bpc->BackupInfoWrite($host, @Backups);
+        my $err = $bpc->BackupInfoWrite($host, @Backups);
+        ErrorExit("${EscHTML($err)}") if ( defined($err) );
         BackupPC::Storage->backupInfoWrite("$TopDir/pc/$host", $Backups[$i]{num}, $Backups[$i], 1);
     }
     my $backupTime = timeStamp2($Backups[$i]{startTime});

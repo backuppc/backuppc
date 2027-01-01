@@ -95,6 +95,8 @@ foreach my $host ( @hostList ) {
     # Read the backups file
     #
     @Backups = $bpc->BackupInfoRead($host);
+    my $err = $bpc->BackupInfoError(1);
+    print("$host: $err; rebuilding the list from the other files\n") if ( defined($err) );
 
     #
     # Look through the LOG files to get information about
@@ -237,7 +239,8 @@ foreach my $host ( @hostList ) {
         @Backups = sort({ $a->{num} <=> $b->{num} } @Backups);
 
         # print Dumper \@Backups;
-        $bpc->BackupInfoWrite($host, @Backups);
+        $err = $bpc->BackupInfoWrite($host, @Backups);
+        print("    *** can't write the list of backups: $err\n") if ( defined($err) );
     } else {
         print("    No changes for host $host\n");
     }

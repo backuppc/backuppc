@@ -87,7 +87,8 @@ sub action
             if ( $Backups[$i]{num} == $num ) {
                 if ( !$Backups[$i]{noFill} && $Backups[$i]{keep} != ($keep ? 1 : 0) ) {
                     $Backups[$i]{keep} = $keep ? 1 : 0;
-                    $bpc->BackupInfoWrite($host, @Backups);
+                    my $err = $bpc->BackupInfoWrite($host, @Backups);
+                    ErrorExit("${EscHTML($err)}") if ( defined($err) );
                     BackupPC::Storage->backupInfoWrite("$TopDir/pc/$host", $Backups[$i]{num}, $Backups[$i], 1);
                 }
                 last;
